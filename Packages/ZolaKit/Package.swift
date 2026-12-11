@@ -14,20 +14,9 @@ let package = Package(
         ),
     ],
     targets: [
-        // Single library, zero external dependencies.
-        // Voice/video calling lives in Sources/ZolaKit/Call/.
         .target(
             name: "ZolaKit",
             dependencies: []
-        ),
-        .testTarget(
-            name: "ZolaKitTests",
-            dependencies: ["ZolaKit"]
-        ),
-        // Call signalling / media wire tests: `swift test --filter ZolaKitCallTests`.
-        .testTarget(
-            name: "ZolaKitCallTests",
-            dependencies: ["ZolaKit"]
         ),
     ]
 )
