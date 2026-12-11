@@ -7,13 +7,14 @@ final class ZolaAppStore: ObservableObject {
     enum AuthPhase: Equatable {
         case idle
         case loading
-        case needsOtp(message: String)
+        case needsOtp(message: String, isForgotPassword: Bool)
         case needsSecureVerification(urlString: String)
     }
 
     @Published var isAuthenticated = false
     @Published var authPhase: AuthPhase = .idle
     @Published var errorMessage: String?
+    @Published var authDiagnostics: [String] = []
 
     @Published var ownUser: ZolaUser?
     @Published var ownUidString: String = ""
@@ -44,36 +45,93 @@ final class ZolaAppStore: ObservableObject {
         }
     }
 
-    func login(phone: String, password: String) async {
+    func login(phone rawPhone: String, password: String) async {
+        let phone = Self.cleanPhoneInput(rawPhone)
         errorMessage = nil
+        authDiagnostics = []
         authPhase = .loading
         do {
-            let outcome = try await authClient.login(phone: phone, password: password)
-            await handleLoginOutcome(outcome)
+            var outcome = try await authClient.login(phone: phone, password: password, sourceSwitch: 0)
+            if case .rejected = outcome {
+                let retryOutcome = try await authClient.login(phone: phone, password: password, sourceSwitch: 1)
+                if case .rejected = retryOutcome {
+                    // Keep whichever has more specific info
+                    outcome = retryOutcome
+                } else {
+                    outcome = retryOutcome
+                }
+            }
+            await handleLoginOutcome(outcome, isForgotPassword: false)
         } catch {
             authPhase = .idle
             errorMessage = error.localizedDescription
+            authDiagnostics = await authClient.diagnostics()
         }
     }
 
-    func requestOtp(phone: String, method: ZolaVerificationMethod) async {
+    func requestForgotPasswordOtp(phone rawPhone: String, method: ZolaVerificationMethod) async {
+        let phone = Self.cleanPhoneInput(rawPhone)
         errorMessage = nil
+        authDiagnostics = []
         authPhase = .loading
         do {
-            let challenge = await authClient.latestChallenge()
+            let prior = ZolaLoginChallenge(
+                fields: ["otp"],
+                method: method,
+                isForgotPassword: true
+            )
             let request = try await authClient.requestVerificationCode(
                 phone: phone,
                 method: method,
-                existingChallenge: challenge
+                existingChallenge: prior
             )
             activeChallenge = request.challenge
-            authPhase = .needsOtp(message: request.deliveryMessage)
+            if let secure = request.secureVerification {
+                authPhase = .needsSecureVerification(urlString: secure.secureUrl)
+            } else {
+                authPhase = .needsOtp(message: request.deliveryMessage, isForgotPassword: true)
+            }
         } catch {
-            authPhase = .needsOtp(message: "Không gửi được yêu cầu OTP: \(error.localizedDescription)")
+            authPhase = .idle
+            errorMessage = "Không gửi được OTP quên mật khẩu: \(error.localizedDescription)"
+            authDiagnostics = await authClient.diagnostics()
         }
     }
 
-    func submitOtp(phone: String, password: String, code: String) async {
+    func requestOtp(phone rawPhone: String, method: ZolaVerificationMethod, isForgotPassword: Bool) async {
+        let phone = Self.cleanPhoneInput(rawPhone)
+        errorMessage = nil
+        authPhase = .loading
+        do {
+            let existing = await authClient.latestChallenge()
+            let seed: ZolaLoginChallenge?
+            if isForgotPassword {
+                seed = existing ?? ZolaLoginChallenge(fields: ["otp"], method: method, isForgotPassword: true)
+            } else {
+                seed = existing
+            }
+            let request = try await authClient.requestVerificationCode(
+                phone: phone,
+                method: method,
+                existingChallenge: seed
+            )
+            activeChallenge = request.challenge
+            if let secure = request.secureVerification {
+                authPhase = .needsSecureVerification(urlString: secure.secureUrl)
+            } else {
+                authPhase = .needsOtp(message: request.deliveryMessage, isForgotPassword: isForgotPassword)
+            }
+        } catch {
+            authPhase = .needsOtp(
+                message: "Không gửi được yêu cầu OTP: \(error.localizedDescription)",
+                isForgotPassword: isForgotPassword
+            )
+            authDiagnostics = await authClient.diagnostics()
+        }
+    }
+
+    func submitOtp(phone rawPhone: String, password: String, code: String, isForgotPassword: Bool) async {
+        let phone = Self.cleanPhoneInput(rawPhone)
         errorMessage = nil
         authPhase = .loading
         do {
@@ -85,7 +143,7 @@ final class ZolaAppStore: ObservableObject {
             }
             guard let challenge else {
                 authPhase = .idle
-                errorMessage = "Thiếu phiên challenge OTP, vui lòng đăng nhập lại."
+                errorMessage = "Thiếu phiên challenge OTP, vui lòng thử lại."
                 return
             }
             let outcome = try await authClient.submitVerificationCode(
@@ -94,13 +152,23 @@ final class ZolaAppStore: ObservableObject {
                 code: code,
                 challenge: challenge
             )
-            await handleLoginOutcome(outcome)
+            await handleLoginOutcome(outcome, isForgotPassword: isForgotPassword)
         } catch {
-            authPhase = .needsOtp(message: "Lỗi xác thực OTP: \(error.localizedDescription)")
+            authPhase = .needsOtp(
+                message: "Lỗi xác thực OTP: \(error.localizedDescription)",
+                isForgotPassword: isForgotPassword
+            )
+            authDiagnostics = await authClient.diagnostics()
         }
     }
 
-    private func handleLoginOutcome(_ outcome: ZolaLoginOutcome) async {
+    func resetAuthPhase() {
+        authPhase = .idle
+        errorMessage = nil
+        authDiagnostics = []
+    }
+
+    private func handleLoginOutcome(_ outcome: ZolaLoginOutcome, isForgotPassword: Bool) async {
         switch outcome {
         case .success(let result):
             do {
@@ -111,6 +179,7 @@ final class ZolaAppStore: ObservableObject {
                 self.api = client
                 self.ownUidString = await client.getOwnId()
                 self.authPhase = .idle
+                self.authDiagnostics = []
                 self.isAuthenticated = true
                 await refreshInbox()
                 startEventLoop()
@@ -121,13 +190,23 @@ final class ZolaAppStore: ObservableObject {
             }
         case .challenge:
             activeChallenge = await authClient.latestChallenge()
-            authPhase = .needsOtp(message: "Zalo yêu cầu mã OTP trên thiết bị mới.")
+            authPhase = .needsOtp(
+                message: "Zalo yêu cầu xác minh OTP trên thiết bị mới.",
+                isForgotPassword: isForgotPassword
+            )
         case .secureVerification(let check):
             authPhase = .needsSecureVerification(urlString: check.secureUrl)
-        case .rejected(let code, let message, _):
+        case .rejected(let code, let message, let rawPreview):
             authPhase = .idle
-            errorMessage = "Đăng nhập thất bại (\(code ?? -1)): \(message ?? "Không rõ nguyên nhân")"
+            let detail = message?.isEmpty == false ? message! : rawPreview
+            errorMessage = "Đăng nhập thất bại (mã \(code ?? -1)): \(detail)"
+            authDiagnostics = await authClient.diagnostics()
         }
+    }
+
+    private static func cleanPhoneInput(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "\u{00A0}", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     func loadAccountInfo() async {
@@ -211,6 +290,7 @@ final class ZolaAppStore: ObservableObject {
         messagesByThread = [:]
         authPhase = .idle
         errorMessage = nil
+        authDiagnostics = []
     }
 
     private func startEventLoop() {

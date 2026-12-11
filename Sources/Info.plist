@@ -5,7 +5,7 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>vi</string>
     <key>CFBundleDisplayName</key>
-    <string>ZolaTroll</string>
+    <string>Zalovn</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
@@ -33,8 +33,10 @@
         <string>UIInterfaceOrientationPortrait</string>
     </array>
     <key>NSMicrophoneUsageDescription</key>
-    <string>ZolaTroll cần micro để ghi âm và gọi thoại.</string>
+    <string>Zalovn cần micro để ghi âm và gọi thoại.</string>
     <key>NSCameraUsageDescription</key>
-    <string>ZolaTroll cần camera để gọi video.</string>
+    <string>Zalovn cần camera để quét mã QR và gọi video.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>Zalovn cần quyền thư viện ảnh để đọc mã QR từ ảnh.</string>
 </dict>
 </plist>

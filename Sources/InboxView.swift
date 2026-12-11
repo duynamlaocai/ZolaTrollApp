@@ -4,6 +4,7 @@ import ZolaKit
 struct InboxView: View {
     @ObservedObject var store: ZolaAppStore
     @State private var searchText = ""
+    @State private var showQRScanner = false
 
     private var filteredConversations: [ZolaConversation] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -86,16 +87,26 @@ struct InboxView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await store.refreshInbox() }
-                    } label: {
-                        if store.isSyncing {
-                            ProgressView()
-                        } else {
-                            Image(systemName: "arrow.clockwise")
+                    HStack(spacing: 12) {
+                        Button {
+                            showQRScanner = true
+                        } label: {
+                            Image(systemName: "qrcode.viewfinder")
+                        }
+                        Button {
+                            Task { await store.refreshInbox() }
+                        } label: {
+                            if store.isSyncing {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                            }
                         }
                     }
                 }
+            }
+            .sheet(isPresented: $showQRScanner) {
+                QRScannerView()
             }
         }
     }
