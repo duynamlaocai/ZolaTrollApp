@@ -77,7 +77,12 @@ final class ZolaAppStore: ObservableObject {
         errorMessage = nil
         authPhase = .loading
         do {
-            let challenge = activeChallenge ?? (await authClient.latestChallenge())
+            let challenge: ZolaLoginChallenge?
+            if let activeChallenge {
+                challenge = activeChallenge
+            } else {
+                challenge = await authClient.latestChallenge()
+            }
             guard let challenge else {
                 authPhase = .idle
                 errorMessage = "Thiếu phiên challenge OTP, vui lòng đăng nhập lại."
@@ -157,7 +162,7 @@ final class ZolaAppStore: ObservableObject {
         guard !trimmed.isEmpty, let api else { return }
         do {
             let receipt = try await api.sendMessage(
-                trimmed,
+                ZolaMessagePayload(msg: trimmed),
                 threadId: threadId,
                 type: isGroup ? .group : .user,
                 dryRun: false
