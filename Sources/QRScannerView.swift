@@ -26,7 +26,8 @@ struct QRScannerView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .padding()
-                        .frame(maxWidth: .infinity, maxHeight: 320)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 300)
                         .background(Color(.secondarySystemBackground))
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                     } else {
@@ -35,7 +36,8 @@ struct QRScannerView: View {
                         } onError: { err in
                             cameraError = err
                         }
-                        .frame(maxWidth: .infinity, maxHeight: 320)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 300)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                         .overlay {
                             RoundedRectangle(cornerRadius: 16)
@@ -53,6 +55,7 @@ struct QRScannerView: View {
                         Label(isTorchOn ? "Tắt đèn" : "Bật đèn", systemImage: isTorchOn ? "flashlight.on.fill" : "flashlight.off.fill")
                     }
                     .buttonStyle(.bordered)
+                    .disabled(cameraError != nil)
 
                     PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                         Label("Chọn ảnh QR", systemImage: "photo.on.rectangle")
@@ -72,7 +75,7 @@ struct QRScannerView: View {
                             .background(Color(.secondarySystemBackground))
                             .clipShape(RoundedRectangle(cornerRadius: 10))
 
-                        Text("Lưu ý: Đã đọc được mã QR PC, nhưng SDK ZolaKit-Swift v1.0.0 hiện chưa hỗ trợ API xác nhận đăng nhập Zalo PC từ xa (`authen/qr`). Cần bổ sung endpoint từ app Zalo iOS mới bấm xác nhận tự động được.")
+                        Text("Lưu ý: SDK ZolaKit-Swift v1.0.0 hiện chưa có API xác nhận đăng nhập Zalo PC từ xa (`authen/qr`), nên chỉ đọc được nội dung QR chứ chưa gửi lệnh xác nhận sang PC được.")
                             .font(.caption)
                             .foregroundStyle(.orange)
 
@@ -90,7 +93,7 @@ struct QRScannerView: View {
                     }
                     .padding(.horizontal)
                 } else {
-                    Text("Hướng camera vào mã QR hiển thị trên Zalo PC / chat.zalo.me hoặc chọn ảnh chụp mã QR.")
+                    Text("Hướng camera vào mã QR trên Zalo PC / chat.zalo.me hoặc chọn ảnh có mã QR.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -158,14 +161,16 @@ private struct QRCameraPreview: UIViewRepresentable {
 
     final class PreviewUIView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
-        var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+        var previewLayer: AVCaptureVideoPreviewLayer? { layer as? AVCaptureVideoPreviewLayer }
     }
 
     final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
         private let session = AVCaptureSession()
+        private let sessionQueue = DispatchQueue(label: "com.local.zalovn.qr.session")
         private let onCode: (String) -> Void
         private let onError: (String) -> Void
         private var started = false
+        private var isConfigured = false
 
         init(onCode: @escaping (String) -> Void, onError: @escaping (String) -> Void) {
             self.onCode = onCode
@@ -176,6 +181,13 @@ private struct QRCameraPreview: UIViewRepresentable {
             guard !started else { return }
             started = true
 
+            guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+                DispatchQueue.main.async {
+                    self.onError("Thiết bị không hỗ trợ camera.")
+                }
+                return
+            }
+
             switch AVCaptureDevice.authorizationStatus(for: .video) {
             case .authorized:
                 configureAndRun(in: view)
@@ -185,56 +197,73 @@ private struct QRCameraPreview: UIViewRepresentable {
                         if granted {
                             self?.configureAndRun(in: view)
                         } else {
-                            self?.onError("Chưa cấp quyền Camera. Hãy bật quyền trong Cài đặt > Zalovn.")
+                            self?.onError("Chưa cấp quyền Camera. Bật trong Cài đặt > Zalovn.")
                         }
                     }
                 }
             default:
                 DispatchQueue.main.async {
-                    self.onError("Quyền Camera bị từ chối. Hãy bật quyền trong Cài đặt > Zalovn.")
+                    self.onError("Quyền Camera bị từ chối. Bật trong Cài đặt > Zalovn.")
                 }
             }
         }
 
         private func configureAndRun(in view: PreviewUIView) {
-            guard let device = AVCaptureDevice.default(for: .video),
-                  let input = try? AVCaptureDeviceInput(device: device),
-                  session.canAddInput(input) else {
-                onError("Không khởi tạo được camera trên thiết bị.")
-                return
-            }
-            session.addInput(input)
+            view.previewLayer?.session = session
+            view.previewLayer?.videoGravity = .resizeAspectFill
 
-            let output = AVCaptureMetadataOutput()
-            guard session.canAddOutput(output) else {
-                onError("Không khởi tạo được bộ đọc QR.")
-                return
-            }
-            session.addOutput(output)
-            output.setMetadataObjectsDelegate(self, queue: .main)
-            output.metadataObjectTypes = [.qr]
+            sessionQueue.async { [weak self] in
+                guard let self else { return }
+                self.session.beginConfiguration()
+                defer { self.session.commitConfiguration() }
 
-            view.previewLayer.session = session
-            view.previewLayer.videoGravity = .resizeAspectFill
+                guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+                        ?? AVCaptureDevice.default(for: .video),
+                      let input = try? AVCaptureDeviceInput(device: device),
+                      self.session.canAddInput(input) else {
+                    DispatchQueue.main.async {
+                        self.onError("Không mở được camera trên thiết bị.")
+                    }
+                    return
+                }
+                self.session.addInput(input)
 
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                self?.session.startRunning()
+                let output = AVCaptureMetadataOutput()
+                guard self.session.canAddOutput(output) else {
+                    DispatchQueue.main.async {
+                        self.onError("Không khởi tạo được bộ đọc mã QR.")
+                    }
+                    return
+                }
+                self.session.addOutput(output)
+                output.setMetadataObjectsDelegate(self, queue: .main)
+                if output.availableMetadataObjectTypes.contains(.qr) {
+                    output.metadataObjectTypes = [.qr]
+                }
+
+                self.isConfigured = true
+                self.session.startRunning()
             }
         }
 
         func stopSession() {
-            if session.isRunning {
-                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                    self?.session.stopRunning()
-                }
+            sessionQueue.async { [weak self] in
+                guard let self, self.session.isRunning else { return }
+                self.session.stopRunning()
             }
         }
 
         func setTorch(_ on: Bool) {
-            guard let device = AVCaptureDevice.default(for: .video), device.hasTorch else { return }
-            try? device.lockForConfiguration()
-            device.torchMode = on ? .on : .off
-            device.unlockForConfiguration()
+            sessionQueue.async { [weak self] in
+                guard let self, self.isConfigured, self.session.isRunning,
+                      let device = AVCaptureDevice.default(for: .video),
+                      device.hasTorch, device.isTorchAvailable else { return }
+                do {
+                    try device.lockForConfiguration()
+                    device.torchMode = on ? .on : .off
+                    device.unlockForConfiguration()
+                } catch {}
+            }
         }
 
         nonisolated func metadataOutput(

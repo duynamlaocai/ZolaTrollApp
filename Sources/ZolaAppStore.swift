@@ -20,14 +20,38 @@ final class ZolaAppStore: ObservableObject {
     @Published var ownUidString: String = ""
     @Published var conversations: [ZolaConversation] = []
     @Published var messagesByThread: [Int64: [ZolaMessage]] = [:]
+    @Published var recalledMsgIds: Set<Int64> = []
     @Published var isSyncing = false
+
+    // Contacts
+    @Published var friends: [ZolaUser] = []
+    @Published var friendRequests: [ZolaFriendRequest] = []
+    @Published var isLoadingContacts = false
+
+    // Timeline
+    @Published var timelinePosts: [ZolaFeedPost] = []
+    @Published var isLoadingTimeline = false
+    @Published var timelineError: String?
+
+    let settings = ZolaRKSettings()
 
     private let authClient = ZolaLoginClient()
     private var activeChallenge: ZolaLoginChallenge?
     private var api: ZolaClient?
     private var eventTask: Task<Void, Never>?
+    private var messageStore: ZolaMessageStore?
 
     private static let lastUidKey = "zola_last_uid"
+
+    private func openMessageStoreIfNeeded() {
+        guard messageStore == nil else { return }
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let dir = base.appendingPathComponent("Zalovn", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dbURL = dir.appendingPathComponent("messages.sqlite")
+        messageStore = try? ZolaMessageStore(fileURL: dbURL)
+    }
 
     func restoreSavedSession() async {
         let savedUid = UserDefaults.standard.integer(forKey: Self.lastUidKey)
@@ -37,6 +61,7 @@ final class ZolaAppStore: ObservableObject {
             self.api = client
             self.ownUidString = await client.getOwnId()
             self.isAuthenticated = true
+            openMessageStoreIfNeeded()
             await refreshInbox()
             startEventLoop()
             await loadAccountInfo()
@@ -158,12 +183,6 @@ final class ZolaAppStore: ObservableObject {
         }
     }
 
-    func resetAuthPhase() {
-        authPhase = .idle
-        errorMessage = nil
-        authDiagnostics = []
-    }
-
     private func handleLoginOutcome(_ outcome: ZolaLoginOutcome, isForgotPassword: Bool) async {
         switch outcome {
         case .success(let result):
@@ -177,6 +196,7 @@ final class ZolaAppStore: ObservableObject {
                 self.authPhase = .idle
                 self.authDiagnostics = []
                 self.isAuthenticated = true
+                openMessageStoreIfNeeded()
                 await refreshInbox()
                 startEventLoop()
                 await loadAccountInfo()
@@ -218,6 +238,26 @@ final class ZolaAppStore: ObservableObject {
         }
     }
 
+    func checkSessionAlive() async -> Bool {
+        guard let api else { return false }
+        return (try? await api.keepAlive()) ?? false
+    }
+
+    // MARK: - Inbox & Messages
+
+    func preloadCachedMessages(for threadId: Int64) {
+        guard let messageStore, let uid = Int64(ownUidString) else { return }
+        if let cached = try? messageStore.messages(accountUid: uid, threadId: threadId, limit: 80), !cached.isEmpty {
+            let existing = messagesByThread[threadId] ?? []
+            var merged = existing
+            for m in cached where !merged.contains(where: { $0.id == m.id && $0.cliMsgId == m.cliMsgId }) {
+                merged.append(m)
+            }
+            merged.sort { $0.tsMs < $1.tsMs }
+            messagesByThread[threadId] = merged
+        }
+    }
+
     func refreshInbox() async {
         guard let api else { return }
         isSyncing = true
@@ -226,9 +266,19 @@ final class ZolaAppStore: ObservableObject {
             let list = try await api.syncInbox(discoverGroups: true)
             await api.primeWatermarks(from: list)
             conversations = list
+            if let messageStore, let uid = Int64(ownUidString) {
+                try? messageStore.upsertConversations(list.map { (accountUid: uid, conversation: $0) })
+            }
             for conv in list {
                 if !conv.messages.isEmpty {
-                    messagesByThread[conv.threadId] = conv.messages
+                    var current = messagesByThread[conv.threadId] ?? []
+                    for msg in conv.messages {
+                        if !current.contains(where: { $0.id == msg.id && $0.cliMsgId == msg.cliMsgId }) {
+                            current.append(msg)
+                        }
+                    }
+                    current.sort { $0.tsMs < $1.tsMs }
+                    messagesByThread[conv.threadId] = current
                 } else if let last = conv.lastMessage, messagesByThread[conv.threadId] == nil {
                     messagesByThread[conv.threadId] = [last]
                 }
@@ -238,16 +288,43 @@ final class ZolaAppStore: ObservableObject {
         }
     }
 
-    func sendMessage(text: String, threadId: Int64, isGroup: Bool) async {
+    func loadOlderGroupMessages(gid: Int64) async {
+        guard let api,
+              let oldest = messagesByThread[gid]?.first?.id else { return }
+        do {
+            let page = try await api.fetchOlderGroupHistory(gid: gid, beforeGlobalMsgId: oldest)
+            guard !page.messages.isEmpty else { return }
+            var current = messagesByThread[gid] ?? []
+            for msg in page.messages where !current.contains(where: { $0.id == msg.id && $0.cliMsgId == msg.cliMsgId }) {
+                current.append(msg)
+            }
+            current.sort { $0.tsMs < $1.tsMs }
+            messagesByThread[gid] = current
+        } catch {
+            errorMessage = "Tải tin cũ hơn lỗi: \(error.localizedDescription)"
+        }
+    }
+
+    func sendMessage(text: String, threadId: Int64, isGroup: Bool, replyTo: ZolaMessage? = nil) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let api else { return }
         do {
-            let receipt = try await api.sendMessage(
-                ZolaMessagePayload(msg: trimmed),
-                threadId: threadId,
-                type: isGroup ? .group : .user,
-                dryRun: false
-            )
+            let receipt: ZolaSendReceipt
+            if let quote = replyTo?.quote, !isGroup {
+                receipt = try await api.sendQuotedText(
+                    text: trimmed,
+                    threadId: threadId,
+                    quote: quote,
+                    dryRun: false
+                )
+            } else {
+                receipt = try await api.sendMessage(
+                    ZolaMessagePayload(msg: trimmed, quote: replyTo?.quote),
+                    threadId: threadId,
+                    type: isGroup ? .group : .user,
+                    dryRun: false
+                )
+            }
             if receipt.sent {
                 let localMsg = ZolaMessage(
                     id: receipt.serverGlobalMsgId ?? Int64(Date().timeIntervalSince1970 * 1000),
@@ -262,7 +339,7 @@ final class ZolaAppStore: ObservableObject {
                     kind: "text",
                     text: trimmed,
                     attachments: [],
-                    quote: nil,
+                    quote: replyTo?.quote,
                     isSelf: true,
                     isCloud: false,
                     mcrypt: 0,
@@ -270,12 +347,140 @@ final class ZolaAppStore: ObservableObject {
                     reactions: [],
                     hasReactionSnapshot: false
                 )
-                appendMessage(localMsg)
+                appendOrUpdateMessage(localMsg, isUpdate: false)
             }
         } catch {
             errorMessage = "Gửi tin lỗi: \(error.localizedDescription)"
         }
     }
+
+    func sendPhoto(imageData: Data, threadId: Int64, isGroup: Bool) async {
+        guard let api else { return }
+        do {
+            _ = try await api.uploadAndSendPhoto(
+                imageData: imageData,
+                threadId: threadId,
+                type: isGroup ? .group : .user
+            )
+            await refreshInbox()
+        } catch {
+            errorMessage = "Gửi ảnh lỗi: \(error.localizedDescription)"
+        }
+    }
+
+    func react(_ emoji: String, to msg: ZolaMessage) async {
+        guard let api else { return }
+        _ = try? await api.addReaction(emoji, message: msg, type: msg.isGroup ? .group : .user)
+    }
+
+    func recall(_ msg: ZolaMessage) async {
+        guard let api else { return }
+        do {
+            _ = try await api.undo(message: msg, threadId: msg.threadId, type: msg.isGroup ? .group : .user)
+            if settings.antiRecallEnabled && settings.showMyRecall {
+                recalledMsgIds.insert(msg.id)
+            } else {
+                messagesByThread[msg.threadId]?.removeAll { $0.id == msg.id && $0.cliMsgId == msg.cliMsgId }
+            }
+        } catch {
+            errorMessage = "Thu hồi tin lỗi: \(error.localizedDescription)"
+        }
+    }
+
+    func deleteForMe(_ msg: ZolaMessage) async {
+        guard let api else { return }
+        do {
+            _ = try await api.deleteMessage(msg, threadId: msg.threadId, type: msg.isGroup ? .group : .user, onlyMe: true)
+            messagesByThread[msg.threadId]?.removeAll { $0.id == msg.id && $0.cliMsgId == msg.cliMsgId }
+        } catch {
+            errorMessage = "Xoá tin lỗi: \(error.localizedDescription)"
+        }
+    }
+
+    func markSeenIfAllowed(_ messages: [ZolaMessage], isGroup: Bool) async {
+        guard !settings.hideSeenStatus, let api, !messages.isEmpty else { return }
+        _ = try? await api.sendSeenEvent(messages: messages, type: isGroup ? .group : .user)
+    }
+
+    func sendTypingIfAllowed(threadId: Int64, isGroup: Bool) async {
+        guard !settings.hideTypingStatus, let api else { return }
+        _ = try? await api.sendTypingEvent(threadId: threadId, type: isGroup ? .group : .user)
+    }
+
+    // MARK: - Contacts
+
+    func loadContacts() async {
+        guard let api else { return }
+        isLoadingContacts = true
+        defer { isLoadingContacts = false }
+        if let list = try? await api.getAllFriends() {
+            friends = list
+        }
+        if let reqs = try? await api.fetchFriendRequests() {
+            friendRequests = reqs
+        }
+    }
+
+    func searchUser(phone: String) async -> ZolaUser? {
+        guard let api else { return nil }
+        let clean = Self.cleanPhoneInput(phone)
+        guard !clean.isEmpty else { return nil }
+        if case .found(let user) = try? await api.findUserByPhone(clean) {
+            return user
+        }
+        return nil
+    }
+
+    func sendFriendRequest(toUid: Int64, message: String) async -> Bool {
+        guard let api else { return false }
+        return (try? await api.sendFriendRequest(toUid: toUid, message: message)) != nil
+    }
+
+    func acceptFriendRequest(_ req: ZolaFriendRequest) async {
+        guard let api else { return }
+        if (try? await api.acceptFriendRequest(fromUid: req.uid)) != nil {
+            friendRequests.removeAll { $0.id == req.id }
+            await loadContacts()
+        }
+    }
+
+    func rejectFriendRequest(_ req: ZolaFriendRequest) async {
+        guard let api else { return }
+        if (try? await api.rejectFriendRequest(fromUid: req.uid)) != nil {
+            friendRequests.removeAll { $0.id == req.id }
+        }
+    }
+
+    // MARK: - Timeline (No Video Tab)
+
+    func loadTimeline() async {
+        guard let api else { return }
+        isLoadingTimeline = true
+        timelineError = nil
+        defer { isLoadingTimeline = false }
+        do {
+            if let page = try await api.fetchTimelineFeed(dryRun: false) {
+                timelinePosts = page.posts
+            }
+        } catch {
+            timelineError = "Tải Nhật ký lỗi: \(error.localizedDescription)"
+        }
+    }
+
+    func toggleLike(post: ZolaFeedPost) async {
+        guard let api else { return }
+        _ = try? await api.reactToFeed(feedId: post.id, like: !post.isLiked, dryRun: false)
+        await loadTimeline()
+    }
+
+    func postTimelineStatus(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let api else { return }
+        _ = try? await api.postTimelineText(trimmed, privacy: .friends, dryRun: false)
+        await loadTimeline()
+    }
+
+    // MARK: - Logout & Events
 
     func logout() {
         eventTask?.cancel()
@@ -290,6 +495,10 @@ final class ZolaAppStore: ObservableObject {
         ownUidString = ""
         conversations = []
         messagesByThread = [:]
+        recalledMsgIds = []
+        friends = []
+        friendRequests = []
+        timelinePosts = []
         authPhase = .idle
         errorMessage = nil
         authDiagnostics = []
@@ -303,9 +512,13 @@ final class ZolaAppStore: ObservableObject {
                 for try await event in api.events(intervalSeconds: 2) {
                     guard !Task.isCancelled, let self else { break }
                     switch event.type {
-                    case "message.new", "message.updated":
+                    case "message.new":
                         if let msg = event.message {
-                            self.appendMessage(msg)
+                            self.appendOrUpdateMessage(msg, isUpdate: false)
+                        }
+                    case "message.updated":
+                        if let msg = event.message {
+                            self.appendOrUpdateMessage(msg, isUpdate: true)
                         }
                     case "session.expired":
                         self.errorMessage = "Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại."
@@ -323,9 +536,20 @@ final class ZolaAppStore: ObservableObject {
         }
     }
 
-    private func appendMessage(_ msg: ZolaMessage) {
+    private func appendOrUpdateMessage(_ msg: ZolaMessage, isUpdate: Bool) {
         var list = messagesByThread[msg.threadId] ?? []
-        if !list.contains(where: { $0.id == msg.id && $0.cliMsgId == msg.cliMsgId }) {
+        if let idx = list.firstIndex(where: { $0.id == msg.id && $0.cliMsgId == msg.cliMsgId }) {
+            let old = list[idx]
+            let looksRecalled = msg.kind == "recall" || msg.msgType.contains("undo") || (msg.text.isEmpty && !old.text.isEmpty)
+            if isUpdate && looksRecalled && settings.antiRecallEnabled {
+                if !old.isSelf || settings.showMyRecall {
+                    recalledMsgIds.insert(old.id)
+                    return
+                }
+            }
+            list[idx] = msg
+            messagesByThread[msg.threadId] = list
+        } else {
             list.append(msg)
             list.sort { $0.tsMs < $1.tsMs }
             messagesByThread[msg.threadId] = list

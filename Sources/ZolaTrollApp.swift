@@ -8,9 +8,10 @@ struct ZolaTrollApp: App {
         WindowGroup {
             Group {
                 if store.isAuthenticated {
-                    InboxView(store: store)
+                    MainTabView(store: store, settings: store.settings)
                 } else {
                     LoginView(store: store)
+                        .preferredColorScheme(store.settings.preferredColorScheme)
                 }
             }
             .task {

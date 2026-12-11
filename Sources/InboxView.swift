@@ -3,6 +3,7 @@ import ZolaKit
 
 struct InboxView: View {
     @ObservedObject var store: ZolaAppStore
+    @ObservedObject var settings: ZolaRKSettings
     @State private var searchText = ""
     @State private var showQRScanner = false
 
@@ -33,14 +34,14 @@ struct InboxView: View {
                                 .fill(conv.isGroup ? Color.blue.opacity(0.18) : Color.teal.opacity(0.18))
                                 .frame(width: 44, height: 44)
                                 .overlay {
-                                    Text(String(conv.title.prefix(1)).uppercased())
+                                    Text(settings.antiPeekEnabled ? "•" : String(conv.title.prefix(1)).uppercased())
                                         .font(.headline)
                                         .foregroundStyle(conv.isGroup ? .blue : .teal)
                                 }
 
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Text(conv.title.isEmpty ? "Thread \(conv.threadId)" : conv.title)
+                                    Text(settings.antiPeekEnabled ? "Hội thoại ẩn" : (conv.title.isEmpty ? "Thread \(conv.threadId)" : conv.title))
                                         .font(.headline)
                                         .lineLimit(1)
                                     if conv.isGroup {
@@ -63,7 +64,12 @@ struct InboxView: View {
                                     }
                                 }
 
-                                if let last = store.messagesByThread[conv.threadId]?.last ?? conv.lastMessage {
+                                if settings.antiPeekEnabled {
+                                    Text("Nội dung đã ẩn (Chống nhìn trộm)")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                } else if let last = store.messagesByThread[conv.threadId]?.last ?? conv.lastMessage {
                                     Text(last.text.isEmpty ? "[\(last.kind)]" : last.text)
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
@@ -79,13 +85,8 @@ struct InboxView: View {
             .refreshable {
                 await store.refreshInbox()
             }
-            .navigationTitle(store.ownUser?.displayName ?? "Hộp thư")
+            .navigationTitle("Tin nhắn")
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Đăng xuất", role: .destructive) {
-                        store.logout()
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 12) {
                         Button {
