@@ -23,14 +23,36 @@ struct TimelineView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(store.timelinePosts) { post in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(post.authorName.isEmpty ? "UID \(post.authorUid)" : post.authorName)
-                                    .font(.headline)
-                                Spacer()
-                                Text(Self.formatTime(post.createdAtMs))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 10) {
+                                if let avtUrl = URL(string: post.authorAvatarUrl), !post.authorAvatarUrl.isEmpty {
+                                    AsyncImage(url: avtUrl) { phase in
+                                        if case .success(let image) = phase {
+                                            image.resizable().scaledToFill()
+                                        } else {
+                                            Circle().fill(Color.blue.opacity(0.18))
+                                        }
+                                    }
+                                    .frame(width: 36, height: 36)
+                                    .clipShape(Circle())
+                                } else {
+                                    Circle()
+                                        .fill(Color.blue.opacity(0.18))
+                                        .frame(width: 36, height: 36)
+                                        .overlay {
+                                            Text(String((post.authorName.isEmpty ? "Z" : post.authorName).prefix(1)).uppercased())
+                                                .font(.subheadline.bold())
+                                                .foregroundStyle(.blue)
+                                        }
+                                }
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(post.authorName.isEmpty ? "UID \(post.authorUid)" : post.authorName)
+                                        .font(.headline)
+                                    Text(Self.formatTime(post.createdAtMs))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
                             }
 
                             if !post.caption.isEmpty {
@@ -40,12 +62,43 @@ struct TimelineView: View {
                             }
 
                             if !post.photos.isEmpty {
-                                Text("[\(post.photos.count) ảnh đính kèm]")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        ForEach(post.photos) { photo in
+                                            let raw = photo.thumbUrl.isEmpty ? photo.url : photo.thumbUrl
+                                            if let url = URL(string: raw), !raw.isEmpty {
+                                                AsyncImage(url: url) { phase in
+                                                    switch phase {
+                                                    case .success(let image):
+                                                        image
+                                                            .resizable()
+                                                            .scaledToFill()
+                                                            .frame(width: post.photos.count == 1 ? 280 : 180, height: 180)
+                                                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                                                    case .failure:
+                                                        RoundedRectangle(cornerRadius: 12)
+                                                            .fill(Color(.secondarySystemBackground))
+                                                            .frame(width: 140, height: 140)
+                                                            .overlay {
+                                                                Image(systemName: "photo")
+                                                                    .foregroundStyle(.secondary)
+                                                            }
+                                                    case .empty:
+                                                        RoundedRectangle(cornerRadius: 12)
+                                                            .fill(Color(.secondarySystemBackground))
+                                                            .frame(width: 160, height: 160)
+                                                            .overlay { ProgressView() }
+                                                    @unknown default:
+                                                        EmptyView()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
 
-                            HStack(spacing: 16) {
+                            HStack(spacing: 20) {
                                 Button {
                                     Task { await store.toggleLike(post: post) }
                                 } label: {
@@ -60,10 +113,11 @@ struct TimelineView: View {
                             .font(.subheadline)
                             .padding(.top, 2)
                         }
-                        .padding(.vertical, 4)
+                        .padding(.vertical, 6)
                     }
                 }
             }
+            .listStyle(.plain)
             .refreshable {
                 await store.loadTimeline()
             }

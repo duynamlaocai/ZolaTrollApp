@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct ZolaTrollApp: App {
+struct ZalovnApp: App {
     @StateObject private var store = ZolaAppStore()
 
     var body: some Scene {
@@ -14,6 +14,7 @@ struct ZolaTrollApp: App {
                         .preferredColorScheme(store.settings.preferredColorScheme)
                 }
             }
+            .tint(Color(red: 0, green: 0.41, blue: 1))
             .task {
                 await store.restoreSavedSession()
             }

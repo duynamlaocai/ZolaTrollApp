@@ -32,7 +32,7 @@ struct ChatDetailView: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
+                    LazyVStack(alignment: .leading, spacing: 10) {
                         if conversation.isGroup && !messages.isEmpty {
                             Button("Tải tin nhắn cũ hơn") {
                                 Task { await store.loadOlderGroupMessages(gid: conversation.threadId) }
@@ -47,7 +47,21 @@ struct ChatDetailView: View {
                                 message: msg,
                                 isRecalledKept: store.recalledMsgIds.contains(msg.id),
                                 showSeconds: store.settings.showSeconds,
-                                fontScale: store.settings.fontScale
+                                fontScale: store.settings.fontScale,
+                                canReply: !conversation.isGroup && msg.quote != nil,
+                                onQuickReact: { emoji in
+                                    Task { await store.react(emoji, to: msg) }
+                                },
+                                onCopy: {
+                                    UIPasteboard.general.string = msg.text
+                                    copiedToast = true
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                        copiedToast = false
+                                    }
+                                },
+                                onReply: {
+                                    replyingTo = msg
+                                }
                             )
                             .id("\(msg.id)-\(msg.cliMsgId)")
                             .contextMenu {
@@ -196,27 +210,38 @@ private struct MessageBubble: View {
     let isRecalledKept: Bool
     let showSeconds: Bool
     let fontScale: Double
+    let canReply: Bool
+    let onQuickReact: (String) -> Void
+    let onCopy: () -> Void
+    let onReply: () -> Void
 
     var body: some View {
         HStack {
-            if message.isSelf { Spacer(minLength: 48) }
+            if message.isSelf { Spacer(minLength: 44) }
 
-            VStack(alignment: message.isSelf ? .trailing : .leading, spacing: 3) {
+            VStack(alignment: message.isSelf ? .trailing : .leading, spacing: 4) {
                 if !message.isSelf && message.isGroup && !message.senderName.isEmpty {
                     Text(message.senderName)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     if isRecalledKept {
                         Text("Đã thu hồi (Anti-Recall)")
                             .font(.caption2.bold())
                             .foregroundStyle(message.isSelf ? Color.white.opacity(0.85) : .orange)
                     }
 
-                    Text(message.text.isEmpty ? "[\(message.kind)]" : message.text)
-                        .font(.system(size: 16 * fontScale))
+                    // Render image/sticker attachments if present
+                    ForEach(Array(message.attachments.enumerated()), id: \.offset) { _, att in
+                        attachmentView(att)
+                    }
+
+                    if !message.text.isEmpty || message.attachments.isEmpty {
+                        Text(message.text.isEmpty ? "[\(message.kind)]" : message.text)
+                            .font(.system(size: 16 * fontScale))
+                    }
 
                     Text(Self.formatTime(message.tsMs, showSeconds: showSeconds))
                         .font(.caption2)
@@ -232,9 +257,80 @@ private struct MessageBubble: View {
                     Text(message.reactions.joined(separator: " "))
                         .font(.caption)
                 }
+
+                // Inline quick-action bar below bubble (no long-press needed)
+                HStack(spacing: 8) {
+                    ForEach(["❤️", "👍", "😆"], id: \.self) { emoji in
+                        Button(emoji) {
+                            onQuickReact(emoji)
+                        }
+                        .font(.caption)
+                        .buttonStyle(.plain)
+                    }
+
+                    if !message.text.isEmpty {
+                        Button {
+                            onCopy()
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if canReply {
+                        Button {
+                            onReply()
+                        } label: {
+                            Image(systemName: "arrowshape.turn.up.left")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 4)
             }
 
-            if !message.isSelf { Spacer(minLength: 48) }
+            if !message.isSelf { Spacer(minLength: 44) }
+        }
+    }
+
+    @ViewBuilder
+    private func attachmentView(_ att: ZolaAttachment) -> some View {
+        let imgStr: String = {
+            if !att.thumbUrl.isEmpty { return att.thumbUrl }
+            if !att.url.isEmpty { return att.url }
+            if att.stickerId > 0 {
+                return "https://zalo-api.zadn.vn/api/emoticon/sticker/webpc?eid=\(att.stickerId)&size=130"
+            }
+            return ""
+        }()
+
+        if let imgURL = URL(string: imgStr), !imgStr.isEmpty {
+            AsyncImage(url: imgURL) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: 220, maxHeight: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                case .failure:
+                    Text(att.title.isEmpty ? "[\(att.kind)]" : att.title)
+                        .font(.caption)
+                case .empty:
+                    ProgressView()
+                        .frame(width: 80, height: 80)
+                @unknown default:
+                    EmptyView()
+                }
+            }
+        } else if !att.title.isEmpty {
+            Text(att.title)
+                .font(.caption)
+                .underline()
         }
     }
 
