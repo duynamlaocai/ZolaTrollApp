@@ -116,6 +116,25 @@ struct LoginView: View {
                     }
                     .disabled(!canSubmitLogin)
 
+                    // Direct OTP Login Button (bypasses password endpoint if 2017/2027)
+                    Button {
+                        Task {
+                            await store.requestOtp(phone: phone, method: otpMethod, isForgotPassword: false)
+                        }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Text("Đăng nhập bằng mã OTP")
+                                .font(.subheadline.weight(.semibold))
+                            Spacer()
+                        }
+                        .padding(.vertical, 12)
+                        .background(Color(.secondarySystemBackground))
+                        .foregroundStyle(Color(red: 0, green: 0.41, blue: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .disabled(store.authPhase == .loading || phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
                     // OTP Block (when triggered)
                     if case .needsOtp(let info, let isForgot) = store.authPhase {
                         VStack(alignment: .leading, spacing: 12) {

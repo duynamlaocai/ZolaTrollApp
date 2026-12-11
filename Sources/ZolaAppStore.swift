@@ -45,13 +45,18 @@ final class ZolaAppStore: ObservableObject {
         }
     }
 
-    func login(phone rawPhone: String, password: String) async {
+    func login(phone rawPhone: String, password: String, preferDirectEndpoint: Bool = true) async {
         let phone = Self.cleanPhoneInput(rawPhone)
         errorMessage = nil
         authDiagnostics = []
         authPhase = .loading
         do {
-            let outcome = try await authClient.login(phone: phone, password: password, sourceSwitch: 0)
+            let outcome = try await authClient.login(
+                phone: phone,
+                password: password,
+                sourceSwitch: 0,
+                preferDirectPasswordEndpoint: preferDirectEndpoint
+            )
             await handleLoginOutcome(outcome, isForgotPassword: false)
         } catch {
             authPhase = .idle
@@ -190,7 +195,9 @@ final class ZolaAppStore: ObservableObject {
         case .rejected(let code, let message, let rawPreview):
             authPhase = .idle
             if code == 2027 {
-                errorMessage = "Zalo đang giới hạn tần suất đăng nhập (mã 2027: Too many request). Vui lòng đợi 5–15 phút rồi thử lại, không bấm liên tục."
+                errorMessage = "Zalo đang giới hạn tần suất đăng nhập (mã 2027: Too many request). Vui lòng đợi 5–15 phút hoặc dùng nút Đăng nhập bằng OTP bên dưới."
+            } else if code == 2017 {
+                errorMessage = "Zalo từ chối xác thực mật khẩu (mã 2017). Bạn có thể thử Đăng nhập bằng mã OTP bên dưới."
             } else {
                 let detail = message?.isEmpty == false ? message! : rawPreview
                 errorMessage = "Đăng nhập thất bại (mã \(code ?? -1)): \(detail)"

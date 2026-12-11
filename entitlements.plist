@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>application-identifier</key>
-    <string>com.local.zolatroll</string>
+    <string>com.local.zalovn</string>
     <key>keychain-access-groups</key>
     <array>
-        <string>com.local.zolatroll</string>
+        <string>com.local.zalovn</string>
     </array>
 </dict>
 </plist>

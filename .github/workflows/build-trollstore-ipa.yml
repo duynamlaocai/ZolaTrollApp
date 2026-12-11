@@ -27,8 +27,8 @@ jobs:
       - name: Build Unsigned Release App
         run: |
           xcodebuild \
-            -project ZolaTrollApp.xcodeproj \
-            -scheme ZolaTrollApp \
+            -project Zalovn.xcodeproj \
+            -scheme Zalovn \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -40,14 +40,14 @@ jobs:
 
       - name: Sign with ldid & Package IPA
         run: |
-          rm -rf Payload ZolaTrollApp-TrollStore.ipa
+          rm -rf Payload Zalovn-TrollStore.ipa
           mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/ZolaTrollApp.app Payload/
-          ldid -Sentitlements.plist Payload/ZolaTrollApp.app
-          zip -qry ZolaTrollApp-TrollStore.ipa Payload
+          cp -R build/Build/Products/Release-iphoneos/Zalovn.app Payload/
+          ldid -Sentitlements.plist Payload/Zalovn.app
+          zip -qry Zalovn-TrollStore.ipa Payload
 
       - name: Upload TrollStore IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ZolaTrollApp-TrollStore
-          path: ZolaTrollApp-TrollStore.ipa
+          name: Zalovn-TrollStore
+          path: Zalovn-TrollStore.ipa
