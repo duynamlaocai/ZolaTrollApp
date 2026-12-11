@@ -45,7 +45,7 @@ final class ZolaAppStore: ObservableObject {
         }
     }
 
-    func login(phone rawPhone: String, password: String, preferDirectEndpoint: Bool = true) async {
+    func login(phone rawPhone: String, password: String, preferDirectEndpoint: Bool = false) async {
         let phone = Self.cleanPhoneInput(rawPhone)
         errorMessage = nil
         authDiagnostics = []

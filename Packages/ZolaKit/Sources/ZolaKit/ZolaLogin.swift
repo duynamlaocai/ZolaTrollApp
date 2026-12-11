@@ -71,7 +71,6 @@ public final class ZolaDeviceIdentityStore: @unchecked Sendable {
         ]
     }
 
-    #if targetEnvironment(macCatalyst) || os(macOS)
     private static func safeVaultComponent(_ raw: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
         let cleaned = String(raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
@@ -87,7 +86,6 @@ public final class ZolaDeviceIdentityStore: @unchecked Sendable {
             .appendingPathComponent(Self.safeVaultComponent(service), isDirectory: true)
             .appendingPathComponent("\(Self.safeVaultComponent(account)).json")
     }
-    #endif
 
     public func load() -> ZolaStoredDeviceRecord? {
         lock.lock()
@@ -121,7 +119,6 @@ public final class ZolaDeviceIdentityStore: @unchecked Sendable {
             return decoded
         }
 
-        #if os(macOS)
         let vaultURL = macVaultFileURL()
         if FileManager.default.fileExists(atPath: vaultURL.path),
            let data = try? Data(contentsOf: vaultURL),
@@ -129,7 +126,6 @@ public final class ZolaDeviceIdentityStore: @unchecked Sendable {
             memoryRecord = decoded
             return decoded
         }
-        #endif
 
         return nil
     }
@@ -157,11 +153,9 @@ public final class ZolaDeviceIdentityStore: @unchecked Sendable {
             for (k, v) in attrs { addQuery[k] = v }
             status = SecItemAdd(addQuery as CFDictionary, nil)
         }
-        #if os(macOS)
         if status != errSecSuccess {
             try? ZolaFileSessionStore.writeData0600(data, to: macVaultFileURL())
         }
-        #endif
         #endif
     }
 
@@ -170,12 +164,10 @@ public final class ZolaDeviceIdentityStore: @unchecked Sendable {
         defer { lock.unlock() }
         memoryRecord = nil
         guard !inMemoryOnly else { return }
-        #if targetEnvironment(macCatalyst) || os(macOS)
         let vaultURL = macVaultFileURL()
         if FileManager.default.fileExists(atPath: vaultURL.path) {
             try? FileManager.default.removeItem(at: vaultURL)
         }
-        #endif
         _ = SecItemDelete(baseQuery() as CFDictionary)
     }
 }

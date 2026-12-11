@@ -21,7 +21,6 @@ public struct ZolaKeychainSessionStore: Sendable {
         ]
     }
 
-    #if targetEnvironment(macCatalyst) || os(macOS)
     private static func safeVaultComponent(_ raw: String) -> String {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-"))
         let cleaned = String(raw.unicodeScalars.map { allowed.contains($0) ? Character($0) : "_" })
@@ -37,7 +36,6 @@ public struct ZolaKeychainSessionStore: Sendable {
             .appendingPathComponent(Self.safeVaultComponent(service), isDirectory: true)
             .appendingPathComponent("\(Self.safeVaultComponent(account)).json")
     }
-    #endif
 
     private static func decodeAndSanitizeSession(_ data: Data) throws -> ZolaSession {
         var session = try JSONDecoder().decode(ZolaSession.self, from: data)
@@ -70,7 +68,6 @@ public struct ZolaKeychainSessionStore: Sendable {
             finalStatus = SecItemAdd(addQuery as CFDictionary, nil)
         }
         if finalStatus != errSecSuccess {
-            #if os(macOS)
             if finalStatus == errSecMissingEntitlement
                 || finalStatus == errSecInteractionNotAllowed
                 || finalStatus == errSecAuthFailed
@@ -79,7 +76,6 @@ public struct ZolaKeychainSessionStore: Sendable {
                 try ZolaFileSessionStore.writeData0600(data, to: macVaultFileURL(account: acct))
                 return
             }
-            #endif
             throw ZolaError.keychain(finalStatus)
         }
         #endif
@@ -102,15 +98,12 @@ public struct ZolaKeychainSessionStore: Sendable {
         if status == errSecSuccess, let data = result as? Data {
             return try Self.decodeAndSanitizeSession(data)
         }
-        #if os(macOS)
         let vaultURL = macVaultFileURL(account: account)
         if FileManager.default.fileExists(atPath: vaultURL.path) {
             let data = try Data(contentsOf: vaultURL)
             return try Self.decodeAndSanitizeSession(data)
         }
-        #endif
         if status == errSecItemNotFound { return nil }
-        #if targetEnvironment(macCatalyst) || os(macOS)
         if status == errSecMissingEntitlement
             || status == errSecInteractionNotAllowed
             || status == errSecAuthFailed
@@ -118,12 +111,10 @@ public struct ZolaKeychainSessionStore: Sendable {
         {
             return nil
         }
-        #endif
         throw ZolaError.keychain(status)
     }
 
     public func delete(account: String) throws {
-        #if targetEnvironment(macCatalyst) || os(macOS)
         let vaultURL = macVaultFileURL(account: account)
         if FileManager.default.fileExists(atPath: vaultURL.path) {
             try? FileManager.default.removeItem(at: vaultURL)
@@ -138,12 +129,6 @@ public struct ZolaKeychainSessionStore: Sendable {
         {
             throw ZolaError.keychain(status)
         }
-        #else
-        let status = SecItemDelete(baseQuery(account: account) as CFDictionary)
-        if status != errSecSuccess && status != errSecItemNotFound {
-            throw ZolaError.keychain(status)
-        }
-        #endif
     }
 }
 
