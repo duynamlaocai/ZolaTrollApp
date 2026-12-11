@@ -72,7 +72,7 @@ struct QRScannerView: View {
                             .background(Color(.secondarySystemBackground))
                             .clipShape(RoundedRectangle(cornerRadius: 10))
 
-                        Text("Lưu ý: SDK ZolaKit-Swift hiện tại chưa hỗ trợ API xác nhận đăng nhập Zalo PC từ xa qua QR. Nếu QR là link (zaloapp.com/qr/...), bạn có thể mở hoặc sao chép ở trên.")
+                        Text("Lưu ý: Đã đọc được mã QR PC, nhưng SDK ZolaKit-Swift v1.0.0 hiện chưa hỗ trợ API xác nhận đăng nhập Zalo PC từ xa (`authen/qr`). Cần bổ sung endpoint từ app Zalo iOS mới bấm xác nhận tự động được.")
                             .font(.caption)
                             .foregroundStyle(.orange)
 
@@ -90,7 +90,7 @@ struct QRScannerView: View {
                     }
                     .padding(.horizontal)
                 } else {
-                    Text("Hướng camera vào mã QR trên Zalo PC hoặc chọn ảnh có mã QR.")
+                    Text("Hướng camera vào mã QR hiển thị trên Zalo PC / chat.zalo.me hoặc chọn ảnh chụp mã QR.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -100,7 +100,7 @@ struct QRScannerView: View {
                 Spacer()
             }
             .padding(.top)
-            .navigationTitle("Quét mã QR")
+            .navigationTitle("Quét QR đăng nhập PC")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

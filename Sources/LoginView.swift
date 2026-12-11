@@ -11,133 +11,90 @@ struct LoginView: View {
     @State private var otpCode = ""
     @State private var otpMethod: ZolaVerificationMethod = .callOrSms
     @State private var showForgotSheet = false
-    @State private var showQRScanner = false
+    @State private var showDiagnostics = false
+
+    private var canSubmitLogin: Bool {
+        store.authPhase != .loading
+            && !phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !password.isEmpty
+    }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    HStack(spacing: 14) {
+            ScrollView {
+                VStack(spacing: 20) {
+                    // Header Logo
+                    VStack(spacing: 10) {
                         Image("ZalovnLogo")
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 56, height: 56)
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Zalovn")
-                                .font(.title2.bold())
-                            Text("Đăng nhập tài khoản Zalo")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
+                            .frame(width: 76, height: 76)
+                            .clipShape(RoundedRectangle(cornerRadius: 18))
+                            .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
 
-                Section("Thông tin đăng nhập") {
-                    TextField("Số điện thoại (09.., 84.., +84..)", text: $phone)
-                        .keyboardType(.phonePad)
-                        .textContentType(.telephoneNumber)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                        Text("Zalovn")
+                            .font(.largeTitle.bold())
 
-                    HStack {
-                        Group {
-                            if showPassword {
-                                TextField("Mật khẩu", text: $password)
-                            } else {
-                                SecureField("Mật khẩu", text: $password)
-                            }
-                        }
-                        .textContentType(.password)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-
-                        Button {
-                            showPassword.toggle()
-                        } label: {
-                            Image(systemName: showPassword ? "eye.slash" : "eye")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-
-                if case .needsOtp(let info, let isForgot) = store.authPhase {
-                    Section(isForgot ? "Xác thực OTP Quên mật khẩu" : "Xác thực OTP") {
-                        Text(info)
-                            .font(.footnote)
+                        Text("Đăng nhập bằng số điện thoại")
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
-
-                        Picker("Nhận mã qua", selection: $otpMethod) {
-                            Text("Gọi / SMS").tag(ZolaVerificationMethod.callOrSms)
-                            Text("Thiết bị gần đây").tag(ZolaVerificationMethod.recentDevice)
-                        }
-                        .pickerStyle(.segmented)
-
-                        Button("Gửi / Gửi lại mã OTP") {
-                            Task {
-                                await store.requestOtp(
-                                    phone: phone,
-                                    method: otpMethod,
-                                    isForgotPassword: isForgot
-                                )
-                            }
-                        }
-
-                        TextField("Nhập mã OTP 6 số", text: $otpCode)
-                            .keyboardType(.numberPad)
-                            .textContentType(.oneTimeCode)
-
-                        Button("Xác nhận OTP") {
-                            Task {
-                                await store.submitOtp(
-                                    phone: phone,
-                                    password: password,
-                                    code: otpCode,
-                                    isForgotPassword: isForgot
-                                )
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(otpCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                }
+                    .padding(.top, 16)
 
-                if case .needsSecureVerification(let urlString) = store.authPhase {
-                    Section("Xác minh bảo mật") {
-                        Text("Zalo yêu cầu xác minh trên trình duyệt:")
-                            .font(.footnote)
-                        if let url = URL(string: urlString) {
-                            Link("Mở trang xác minh", destination: url)
-                        } else {
-                            Text(urlString).font(.caption).textSelection(.enabled)
+                    // Input Fields + Quên mật khẩu
+                    VStack(spacing: 12) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "phone.fill")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 20)
+                            TextField("Số điện thoại (09.., +84..)", text: $phone)
+                                .keyboardType(.phonePad)
+                                .textContentType(.telephoneNumber)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
                         }
-                    }
-                }
+                        .padding(14)
+                        .background(Color(.secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
 
-                if let err = store.errorMessage {
-                    Section("Thông báo lỗi") {
-                        Text(err)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                            .textSelection(.enabled)
-
-                        if !store.authDiagnostics.isEmpty {
-                            DisclosureGroup("Chi tiết kỹ thuật") {
-                                Text(store.authDiagnostics.joined(separator: "\n"))
-                                    .font(.caption2.monospaced())
-                                    .textSelection(.enabled)
-                                Button("Sao chép log") {
-                                    UIPasteboard.general.string = store.authDiagnostics.joined(separator: "\n")
+                        HStack(spacing: 10) {
+                            Image(systemName: "lock.fill")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 20)
+                            Group {
+                                if showPassword {
+                                    TextField("Mật khẩu", text: $password)
+                                } else {
+                                    SecureField("Mật khẩu", text: $password)
                                 }
-                                .font(.caption)
                             }
+                            .textContentType(.password)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+
+                            Button {
+                                showPassword.toggle()
+                            } label: {
+                                Image(systemName: showPassword ? "eye.slash" : "eye")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(14)
+                        .background(Color(.secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                        HStack {
+                            Spacer()
+                            Button("Quên mật khẩu?") {
+                                showForgotSheet = true
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Color(red: 0, green: 0.41, blue: 1))
                         }
                     }
-                }
 
-                Section {
+                    // Primary Login Button
                     Button {
                         Task { await store.login(phone: phone, password: password) }
                     } label: {
@@ -145,39 +102,133 @@ struct LoginView: View {
                             Spacer()
                             if store.authPhase == .loading {
                                 ProgressView()
+                                    .tint(.white)
                             } else {
                                 Text("Đăng nhập")
-                                    .fontWeight(.semibold)
+                                    .font(.headline)
                             }
                             Spacer()
                         }
+                        .padding(.vertical, 14)
+                        .background(canSubmitLogin ? Color(red: 0, green: 0.41, blue: 1) : Color.gray.opacity(0.35))
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
-                    .disabled(
-                        store.authPhase == .loading
-                            || phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || password.isEmpty
-                    )
+                    .disabled(!canSubmitLogin)
 
-                    Button("Quên mật khẩu?") {
-                        showForgotSheet = true
+                    // OTP Block (when triggered)
+                    if case .needsOtp(let info, let isForgot) = store.authPhase {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(isForgot ? "Xác thực OTP Quên mật khẩu" : "Xác thực OTP")
+                                .font(.headline)
+                            Text(info)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+
+                            Picker("Nhận mã qua", selection: $otpMethod) {
+                                Text("Gọi / SMS").tag(ZolaVerificationMethod.callOrSms)
+                                Text("Thiết bị gần đây").tag(ZolaVerificationMethod.recentDevice)
+                            }
+                            .pickerStyle(.segmented)
+
+                            TextField("Nhập mã OTP 6 số", text: $otpCode)
+                                .keyboardType(.numberPad)
+                                .textContentType(.oneTimeCode)
+                                .padding(12)
+                                .background(Color(.tertiarySystemBackground))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                            HStack(spacing: 10) {
+                                Button("Gửi lại mã") {
+                                    Task {
+                                        await store.requestOtp(
+                                            phone: phone,
+                                            method: otpMethod,
+                                            isForgotPassword: isForgot
+                                        )
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+
+                                Button("Xác nhận OTP") {
+                                    Task {
+                                        await store.submitOtp(
+                                            phone: phone,
+                                            password: password,
+                                            code: otpCode,
+                                            isForgotPassword: isForgot
+                                        )
+                                    }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(otpCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            }
+                        }
+                        .padding(14)
+                        .background(Color(.secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
-                    .foregroundStyle(.blue)
 
-                    Button {
-                        showQRScanner = true
-                    } label: {
-                        Label("Quét mã QR (PC / Kết bạn)", systemImage: "qrcode.viewfinder")
+                    // Secure Verification Block
+                    if case .needsSecureVerification(let urlString) = store.authPhase {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Yêu cầu xác minh bảo mật")
+                                .font(.headline)
+                            Text("Zalo yêu cầu hoàn tất bước xác minh trên trình duyệt:")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                            if let url = URL(string: urlString) {
+                                Link("Mở trang xác minh", destination: url)
+                                    .buttonStyle(.borderedProminent)
+                            } else {
+                                Text(urlString).font(.caption).textSelection(.enabled)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .background(Color(.secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    // Error Box (compact, below login button)
+                    if let err = store.errorMessage {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(err)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                                .textSelection(.enabled)
+
+                            if !store.authDiagnostics.isEmpty {
+                                Button(showDiagnostics ? "Ẩn chi tiết kỹ thuật" : "Xem chi tiết kỹ thuật") {
+                                    showDiagnostics.toggle()
+                                }
+                                .font(.caption)
+
+                                if showDiagnostics {
+                                    Text(store.authDiagnostics.joined(separator: "\n"))
+                                        .font(.caption2.monospaced())
+                                        .textSelection(.enabled)
+                                    Button("Sao chép log") {
+                                        UIPasteboard.general.string = store.authDiagnostics.joined(separator: "\n")
+                                    }
+                                    .font(.caption)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Color.red.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
             }
-            .navigationTitle("Zalovn")
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showForgotSheet) {
                 ForgotPasswordSheet(store: store, initialPhone: phone) { usedPhone in
                     phone = usedPhone
                 }
-            }
-            .sheet(isPresented: $showQRScanner) {
-                QRScannerView()
             }
         }
     }
@@ -199,49 +250,60 @@ private struct ForgotPasswordSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Khôi phục truy cập bằng OTP") {
-                    TextField("Số điện thoại đã đăng ký", text: $phone)
-                        .keyboardType(.phonePad)
-                        .textContentType(.telephoneNumber)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-
-                    Picker("Phương thức nhận mã", selection: $method) {
-                        Text("Cuộc gọi / SMS").tag(ZolaVerificationMethod.callOrSms)
-                        Text("Thiết bị gần đây").tag(ZolaVerificationMethod.recentDevice)
-                    }
-                    .pickerStyle(.segmented)
-
-                    Text("Zalo sẽ gửi mã xác nhận quên mật khẩu để đăng nhập lại phiên mới trên máy này.")
+            VStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Khôi phục truy cập tài khoản")
+                        .font(.headline)
+                    Text("Nhập số điện thoại để nhận mã OTP quên mật khẩu từ Zalo (đăng nhập trực tiếp vào phiên mới trên máy này).")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                Section {
-                    Button {
-                        onApplyPhone(phone)
-                        Task {
-                            await store.requestForgotPasswordOtp(phone: phone, method: method)
-                            dismiss()
-                        }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            Text("Gửi mã xác nhận")
-                                .fontWeight(.semibold)
-                            Spacer()
-                        }
+                TextField("Số điện thoại đã đăng ký", text: $phone)
+                    .keyboardType(.phonePad)
+                    .textContentType(.telephoneNumber)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(14)
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                Picker("Phương thức nhận mã", selection: $method) {
+                    Text("Cuộc gọi / SMS").tag(ZolaVerificationMethod.callOrSms)
+                    Text("Thiết bị gần đây").tag(ZolaVerificationMethod.recentDevice)
+                }
+                .pickerStyle(.segmented)
+
+                Button {
+                    onApplyPhone(phone)
+                    Task {
+                        await store.requestForgotPasswordOtp(phone: phone, method: method)
+                        dismiss()
                     }
-                    .disabled(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                } label: {
+                    HStack {
+                        Spacer()
+                        Text("Gửi mã OTP")
+                            .font(.headline)
+                        Spacer()
+                    }
+                    .padding(.vertical, 14)
+                    .background(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Color.gray.opacity(0.35) : Color(red: 0, green: 0.41, blue: 1))
+                    .foregroundStyle(.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .disabled(phone.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if let url = URL(string: "https://id.zalo.me/account?continue=https%3A%2F%2Fchat.zalo.me") {
+                    Link("Hoặc đổi mật khẩu trên web Zalo chính thức", destination: url)
+                        .font(.footnote)
+                        .padding(.top, 4)
                 }
 
-                Section("Đổi mật khẩu trên web chính thức") {
-                    if let url = URL(string: "https://id.zalo.me/account?continue=https%3A%2F%2Fchat.zalo.me") {
-                        Link("Mở trang khôi phục Zalo chính thức", destination: url)
-                    }
-                }
+                Spacer()
             }
+            .padding(20)
             .navigationTitle("Quên mật khẩu")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

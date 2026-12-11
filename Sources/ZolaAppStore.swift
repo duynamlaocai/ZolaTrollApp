@@ -51,16 +51,7 @@ final class ZolaAppStore: ObservableObject {
         authDiagnostics = []
         authPhase = .loading
         do {
-            var outcome = try await authClient.login(phone: phone, password: password, sourceSwitch: 0)
-            if case .rejected = outcome {
-                let retryOutcome = try await authClient.login(phone: phone, password: password, sourceSwitch: 1)
-                if case .rejected = retryOutcome {
-                    // Keep whichever has more specific info
-                    outcome = retryOutcome
-                } else {
-                    outcome = retryOutcome
-                }
-            }
+            let outcome = try await authClient.login(phone: phone, password: password, sourceSwitch: 0)
             await handleLoginOutcome(outcome, isForgotPassword: false)
         } catch {
             authPhase = .idle
@@ -198,8 +189,12 @@ final class ZolaAppStore: ObservableObject {
             authPhase = .needsSecureVerification(urlString: check.secureUrl)
         case .rejected(let code, let message, let rawPreview):
             authPhase = .idle
-            let detail = message?.isEmpty == false ? message! : rawPreview
-            errorMessage = "Đăng nhập thất bại (mã \(code ?? -1)): \(detail)"
+            if code == 2027 {
+                errorMessage = "Zalo đang giới hạn tần suất đăng nhập (mã 2027: Too many request). Vui lòng đợi 5–15 phút rồi thử lại, không bấm liên tục."
+            } else {
+                let detail = message?.isEmpty == false ? message! : rawPreview
+                errorMessage = "Đăng nhập thất bại (mã \(code ?? -1)): \(detail)"
+            }
             authDiagnostics = await authClient.diagnostics()
         }
     }
