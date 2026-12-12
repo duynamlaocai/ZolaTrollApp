@@ -215,12 +215,12 @@ private struct QRCameraPreview: UIViewRepresentable {
             sessionQueue.async { [weak self] in
                 guard let self else { return }
                 self.session.beginConfiguration()
-                defer { self.session.commitConfiguration() }
 
                 guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
                         ?? AVCaptureDevice.default(for: .video),
                       let input = try? AVCaptureDeviceInput(device: device),
                       self.session.canAddInput(input) else {
+                    self.session.commitConfiguration()
                     DispatchQueue.main.async {
                         self.onError("Không mở được camera trên thiết bị.")
                     }
@@ -230,6 +230,7 @@ private struct QRCameraPreview: UIViewRepresentable {
 
                 let output = AVCaptureMetadataOutput()
                 guard self.session.canAddOutput(output) else {
+                    self.session.commitConfiguration()
                     DispatchQueue.main.async {
                         self.onError("Không khởi tạo được bộ đọc mã QR.")
                     }
@@ -241,6 +242,7 @@ private struct QRCameraPreview: UIViewRepresentable {
                     output.metadataObjectTypes = [.qr]
                 }
 
+                self.session.commitConfiguration()
                 self.isConfigured = true
                 self.session.startRunning()
             }
