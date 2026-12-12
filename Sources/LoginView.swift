@@ -1,11 +1,14 @@
+import Photos
 import SwiftUI
 import UIKit
 
 struct LoginView: View {
     @ObservedObject var store: ZolaAppStore
     @ObservedObject var webBridge: ZaloWebBridge
+    @Binding var isInteractiveWebPresented: Bool
 
-    @State private var savedToast = false
+    @State private var saveStatusMessage: String?
+    @State private var showShareSheet = false
 
     var body: some View {
         NavigationStack {
@@ -27,19 +30,19 @@ struct LoginView: View {
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }
-                    .padding(.top, 24)
+                    .padding(.top, 20)
 
                     ZStack {
                         RoundedRectangle(cornerRadius: 18)
                             .fill(Color(.secondarySystemBackground))
-                            .frame(width: 260, height: 260)
+                            .frame(width: 250, height: 250)
 
                         if let qr = webBridge.qrImage {
                             Image(uiImage: qr)
                                 .resizable()
                                 .interpolation(.none)
                                 .scaledToFit()
-                                .frame(width: 224, height: 224)
+                                .frame(width: 216, height: 216)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                         } else {
                             VStack(spacing: 12) {
@@ -53,43 +56,117 @@ struct LoginView: View {
                         }
                     }
 
-                    if savedToast {
-                        Text("Đã lưu ảnh QR vào Thư viện ảnh")
+                    if let saveStatusMessage {
+                        Text(saveStatusMessage)
                             .font(.caption.bold())
-                            .foregroundStyle(.green)
+                            .foregroundStyle(saveStatusMessage.contains("lỗi") || saveStatusMessage.contains("Chưa") ? .red : .green)
+                            .multilineTextAlignment(.center)
                     }
 
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         Button {
-                            if let qr = webBridge.qrImage {
-                                UIImageWriteToSavedPhotosAlbum(qr, nil, nil, nil)
-                                savedToast = true
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { savedToast = false }
-                            }
+                            saveQRToPhotos()
                         } label: {
-                            Label("Lưu ảnh QR", systemImage: "square.and.arrow.down")
+                            Label("Lưu QR", systemImage: "square.and.arrow.down")
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(webBridge.qrImage == nil)
 
                         Button {
+                            showShareSheet = true
+                        } label: {
+                            Label("Gửi QR", systemImage: "square.and.arrow.up")
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(webBridge.qrImage == nil)
+
+                        Button {
                             webBridge.reloadQR()
                         } label: {
-                            Label("Tải lại QR", systemImage: "arrow.clockwise")
+                            Image(systemName: "arrow.clockwise")
                         }
                         .buttonStyle(.bordered)
                     }
 
-                    Text("1. Bấm Lưu ảnh QR\n2. Mở app Zalo chính → Quét QR → Chọn ảnh vừa lưu\n3. Xác nhận đăng nhập, app sẽ tự vào Hộp thư")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal)
+                    Divider()
+                        .padding(.vertical, 4)
+
+                    VStack(spacing: 10) {
+                        Text("Lưu ý: Zalo chặn quét QR đăng nhập từ thư viện ảnh trên cùng 1 máy. Hãy gửi QR sang máy/màn hình khác để quét bằng camera, hoặc bấm nút bên dưới để đăng nhập SĐT trực tiếp trên Zalo Web:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+
+                        Button {
+                            isInteractiveWebPresented = true
+                        } label: {
+                            HStack {
+                                Spacer()
+                                Label("Đăng nhập SĐT trên Zalo Web", systemImage: "globe")
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer()
+                            }
+                            .padding(.vertical, 12)
+                            .background(Color(.secondarySystemBackground))
+                            .foregroundStyle(Color(red: 0, green: 0.41, blue: 1))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
             }
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented: $isInteractiveWebPresented) {
+                NavigationStack {
+                    HiddenWebViewContainer(webView: webBridge.webView)
+                        .navigationTitle("Đăng nhập Zalo Web")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("Đóng") { isInteractiveWebPresented = false }
+                            }
+                        }
+                }
+            }
+            .sheet(isPresented: $showShareSheet) {
+                if let qr = webBridge.qrImage {
+                    ShareSheet(items: [qr])
+                }
+            }
         }
     }
+
+    private func saveQRToPhotos() {
+        guard let qr = webBridge.qrImage else { return }
+        PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+            DispatchQueue.main.async {
+                guard status == .authorized || status == .limited else {
+                    saveStatusMessage = "Chưa có quyền lưu ảnh. Bật trong Cài đặt > Zalovn."
+                    return
+                }
+                PHPhotoLibrary.shared().performChanges({
+                    PHAssetChangeRequest.creationRequestForAsset(from: qr)
+                }) { success, error in
+                    DispatchQueue.main.async {
+                        if success {
+                            saveStatusMessage = "Đã lưu ảnh QR vào Thư viện ảnh"
+                        } else {
+                            saveStatusMessage = "Lưu ảnh lỗi: \(error?.localizedDescription ?? "Không rõ")"
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }

@@ -4,13 +4,16 @@ import SwiftUI
 struct ZalovnApp: App {
     @StateObject private var store = ZolaAppStore()
     @StateObject private var webBridge = ZaloWebBridge()
+    @State private var isInteractiveWebPresented = false
 
     var body: some Scene {
         WindowGroup {
             ZStack {
-                // Full-opacity 390x844 WKWebView behind opaque app background so WebKit never throttles JS/rendering
-                HiddenWebViewContainer(webView: webBridge.webView)
-                    .frame(width: 390, height: 844)
+                if !isInteractiveWebPresented {
+                    // Full-opacity 390x844 WKWebView behind opaque app background so WebKit never throttles JS/rendering
+                    HiddenWebViewContainer(webView: webBridge.webView)
+                        .frame(width: 390, height: 844)
+                }
 
                 Color(.systemBackground)
                     .ignoresSafeArea()
@@ -18,8 +21,12 @@ struct ZalovnApp: App {
                 if webBridge.isLoggedIn || store.isAuthenticated {
                     MainTabView(store: store, webBridge: webBridge, settings: store.settings)
                 } else {
-                    LoginView(store: store, webBridge: webBridge)
-                        .preferredColorScheme(store.settings.preferredColorScheme)
+                    LoginView(
+                        store: store,
+                        webBridge: webBridge,
+                        isInteractiveWebPresented: $isInteractiveWebPresented
+                    )
+                    .preferredColorScheme(store.settings.preferredColorScheme)
                 }
             }
             .tint(Color(red: 0, green: 0.41, blue: 1))
