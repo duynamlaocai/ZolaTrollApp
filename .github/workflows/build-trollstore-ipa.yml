@@ -40,14 +40,19 @@ jobs:
 
       - name: Sign with ldid & Package IPA
         run: |
-          rm -rf Payload Zalovn.ipa Zalovn-TrollStore.ipa
+          VER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/Build/Products/Release-iphoneos/Zalovn.app/Info.plist 2>/dev/null || echo "1.1.0")
+          BLD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" build/Build/Products/Release-iphoneos/Zalovn.app/Info.plist 2>/dev/null || echo "5")
+          IPA_NAME="Zalovn-v${VER}-b${BLD}.ipa"
+          echo "IPA_NAME=${IPA_NAME}" >> $GITHUB_ENV
+          echo "ARTIFACT_NAME=Zalovn-v${VER}-b${BLD}" >> $GITHUB_ENV
+          rm -rf Payload *.ipa
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Zalovn.app Payload/
           ldid -Sentitlements.plist Payload/Zalovn.app
-          zip -qry Zalovn.ipa Payload
+          zip -qry "${IPA_NAME}" Payload
 
       - name: Upload TrollStore IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Zalovn
-          path: Zalovn.ipa
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ env.IPA_NAME }}

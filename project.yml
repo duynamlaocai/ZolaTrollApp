@@ -17,6 +17,9 @@ targets:
       - path: Sources
         excludes:
           - Info.plist
+          - Sounds
+    resources:
+      - path: Sources/Sounds
     info:
       path: Sources/Info.plist
     entitlements:
@@ -29,8 +32,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.local.zalovn
         PRODUCT_NAME: Zalovn
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "4"
+        MARKETING_VERSION: "1.1.0"
+        CURRENT_PROJECT_VERSION: "5"
         SWIFT_VERSION: "5.10"
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGNING_ALLOWED: NO

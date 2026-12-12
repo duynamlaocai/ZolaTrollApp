@@ -28,6 +28,17 @@ final class ZolaRKSettings: ObservableObject {
     @Published var appearanceMode: Int {
         didSet { UserDefaults.standard.set(appearanceMode, forKey: "zrk_appearance_mode") }
     }
+    /// 0 = Zalo gốc (ChatSound.wav), 1 = Hệ thống, 2 = Im lặng
+    @Published var messageSoundMode: Int {
+        didSet { UserDefaults.standard.set(messageSoundMode, forKey: "zrk_msg_sound") }
+    }
+    /// 0 = Zalo gốc (phone2.mp3), 1 = Nhạc chờ Zalo, 2 = Hệ thống, 3 = Im lặng
+    @Published var callRingtoneMode: Int {
+        didSet { UserDefaults.standard.set(callRingtoneMode, forKey: "zrk_call_sound") }
+    }
+    @Published var localNotificationsEnabled: Bool {
+        didSet { UserDefaults.standard.set(localNotificationsEnabled, forKey: "zrk_local_notif") }
+    }
 
     init() {
         let d = UserDefaults.standard
@@ -40,6 +51,9 @@ final class ZolaRKSettings: ObservableObject {
         let scale = d.double(forKey: "zrk_font_scale")
         self.fontScale = scale > 0 ? scale : 1.0
         self.appearanceMode = d.integer(forKey: "zrk_appearance_mode")
+        self.messageSoundMode = d.integer(forKey: "zrk_msg_sound")
+        self.callRingtoneMode = d.integer(forKey: "zrk_call_sound")
+        self.localNotificationsEnabled = d.object(forKey: "zrk_local_notif") as? Bool ?? true
     }
 
     var preferredColorScheme: ColorScheme? {

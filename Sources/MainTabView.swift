@@ -2,11 +2,12 @@ import SwiftUI
 
 struct MainTabView: View {
     @ObservedObject var store: ZolaAppStore
+    @ObservedObject var webBridge: ZaloWebBridge
     @ObservedObject var settings: ZolaRKSettings
 
     var body: some View {
         TabView {
-            InboxView(store: store, settings: settings)
+            InboxView(store: store, webBridge: webBridge, settings: settings)
                 .tabItem {
                     Label("Tin nhắn", systemImage: "message.fill")
                 }
@@ -21,7 +22,7 @@ struct MainTabView: View {
                     Label("Nhật ký", systemImage: "clock.fill")
                 }
 
-            SettingsView(store: store, settings: settings)
+            SettingsView(store: store, webBridge: webBridge, settings: settings)
                 .tabItem {
                     Label("Cài đặt", systemImage: "gearshape.fill")
                 }

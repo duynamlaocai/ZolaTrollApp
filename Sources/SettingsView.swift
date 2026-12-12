@@ -3,14 +3,15 @@ import ZolaKit
 
 struct SettingsView: View {
     @ObservedObject var store: ZolaAppStore
+    @ObservedObject var webBridge: ZaloWebBridge
     @ObservedObject var settings: ZolaRKSettings
 
     @State private var showQRScanner = false
     @State private var keepAliveStatus: String?
 
     private var appVersionString: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.0"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "5"
         return "v\(ver) (Build \(build))"
     }
 
@@ -25,9 +26,9 @@ struct SettingsView: View {
                             .frame(width: 48, height: 48)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(store.ownUser?.displayName ?? "Người dùng Zalovn")
+                            Text(webBridge.isLoggedIn ? "Zalo Web (Song song)" : (store.ownUser?.displayName ?? "Người dùng Zalovn"))
                                 .font(.headline)
-                            Text("UID: \(store.ownUidString)")
+                            Text(webBridge.isLoggedIn ? "Không đẩy Zalo chính" : "UID: \(store.ownUidString)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -36,22 +37,24 @@ struct SettingsView: View {
                     Button {
                         showQRScanner = true
                     } label: {
-                        Label("Quét QR đăng nhập Zalo PC", systemImage: "qrcode.viewfinder")
+                        Label("Quét QR", systemImage: "qrcode.viewfinder")
                     }
 
-                    Button {
-                        Task {
-                            let alive = await store.checkSessionAlive()
-                            keepAliveStatus = alive ? "Phiên đang hoạt động bình thường." : "Phiên có thể đã hết hạn."
+                    if !webBridge.isLoggedIn {
+                        Button {
+                            Task {
+                                let alive = await store.checkSessionAlive()
+                                keepAliveStatus = alive ? "Phiên đang hoạt động bình thường." : "Phiên có thể đã hết hạn."
+                            }
+                        } label: {
+                            Label("Kiểm tra kết nối phiên", systemImage: "waveform.path.ecg")
                         }
-                    } label: {
-                        Label("Kiểm tra kết nối phiên", systemImage: "waveform.path.ecg")
-                    }
 
-                    if let keepAliveStatus {
-                        Text(keepAliveStatus)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if let keepAliveStatus {
+                            Text(keepAliveStatus)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
 
@@ -65,7 +68,11 @@ struct SettingsView: View {
 
                 Section {
                     Button("Đăng xuất", role: .destructive) {
-                        store.logout()
+                        if webBridge.isLoggedIn {
+                            webBridge.logout()
+                        } else {
+                            store.logout()
+                        }
                     }
                 }
 
@@ -97,6 +104,38 @@ struct ZolaRKSettingsView: View {
 
     var body: some View {
         Form {
+            Section("Âm thanh & Thông báo (Zalo gốc)") {
+                Picker("Âm thanh tin nhắn mới", selection: $settings.messageSoundMode) {
+                    Text("Zalo gốc (ChatSound)").tag(0)
+                    Text("Âm hệ thống").tag(1)
+                    Text("Im lặng").tag(2)
+                }
+
+                Button("Nghe thử âm tin nhắn") {
+                    ZolaSoundManager.shared.playNewMessage(mode: settings.messageSoundMode)
+                }
+
+                Picker("Nhạc chuông cuộc gọi", selection: $settings.callRingtoneMode) {
+                    Text("Zalo gốc (phone2)").tag(0)
+                    Text("Nhạc chờ Zalo").tag(1)
+                    Text("Âm hệ thống").tag(2)
+                    Text("Im lặng").tag(3)
+                }
+
+                HStack {
+                    Button("Nghe thử chuông") {
+                        ZolaSoundManager.shared.playCallRingtone(mode: settings.callRingtoneMode)
+                    }
+                    Spacer()
+                    Button("Dừng") {
+                        ZolaSoundManager.shared.stopCallRingtone()
+                    }
+                    .foregroundStyle(.red)
+                }
+
+                Toggle("Thông báo tiếng khi có tin mới", isOn: $settings.localNotificationsEnabled)
+            }
+
             Section("Chống thu hồi & Tin nhắn") {
                 Toggle("Chống thu hồi tin nhắn (Anti-Recall)", isOn: $settings.antiRecallEnabled)
                 Toggle("Giữ cả tin mình đã thu hồi", isOn: $settings.showMyRecall)

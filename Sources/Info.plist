@@ -37,6 +37,8 @@
     <key>NSCameraUsageDescription</key>
     <string>Zalovn cần camera để quét mã QR và gọi video.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Zalovn cần quyền thư viện ảnh để đọc mã QR từ ảnh.</string>
+    <string>Zalovn cần quyền thư viện ảnh để đọc và lưu mã QR.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Zalovn cần quyền lưu ảnh mã QR vào thư viện ảnh.</string>
 </dict>
 </plist>
