@@ -122,8 +122,14 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
     // MARK: - WKNavigationDelegate
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        let host = webView.url?.host ?? ""
         Task { @MainActor in
             self.isLoadingPage = false
+            if host.contains("chat.zalo.me") && !self.isLoggedIn {
+                self.isLoggedIn = true
+                self.qrImage = nil
+                self.statusText = "Đã kết nối Zalo Web"
+            }
         }
     }
 
@@ -386,7 +392,11 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
         };
 
         setInterval(() => {
-            if (!document.querySelector('.conv-item, [id^="conv-"]')) {
+            if (location.hostname === 'chat.zalo.me') {
+                post({ type: 'loggedIn' });
+                scrapeConversations();
+                scrapeMessages();
+            } else if (!document.querySelector('.conv-item, [id^="conv-"]')) {
                 extractQR();
             } else {
                 scrapeConversations();
