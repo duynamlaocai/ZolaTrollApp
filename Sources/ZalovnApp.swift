@@ -8,10 +8,10 @@ struct ZalovnApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                // Hidden WKWebView engine for Zalo Web (never kicks out main Zalo iOS app)
+                // Hidden WKWebView engine for Zalo Web (1024x768 desktop viewport so chat.zalo.me renders QR)
                 HiddenWebViewContainer(webView: webBridge.webView)
-                    .frame(width: 1, height: 1)
-                    .opacity(0.01)
+                    .frame(width: 1024, height: 768)
+                    .opacity(0.001)
                     .allowsHitTesting(false)
 
                 if store.isAuthenticated || webBridge.isLoggedIn {
