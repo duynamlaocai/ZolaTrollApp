@@ -9,14 +9,14 @@ struct ZalovnApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                if !isInteractiveWebPresented {
-                    // Full-opacity 390x844 WKWebView behind opaque app background so WebKit never throttles JS/rendering
-                    HiddenWebViewContainer(webView: webBridge.webView)
-                        .frame(width: 390, height: 844)
-                }
-
                 Color(.systemBackground)
                     .ignoresSafeArea()
+                    .background {
+                        if !isInteractiveWebPresented {
+                            HiddenWebViewContainer(webView: webBridge.webView)
+                                .frame(width: 1024, height: 768)
+                        }
+                    }
 
                 if webBridge.isLoggedIn || store.isAuthenticated {
                     MainTabView(store: store, webBridge: webBridge, settings: store.settings)

@@ -68,11 +68,8 @@ struct SettingsView: View {
 
                 Section {
                     Button("Đăng xuất", role: .destructive) {
-                        if webBridge.isLoggedIn {
-                            webBridge.logout()
-                        } else {
-                            store.logout()
-                        }
+                        webBridge.logout()
+                        store.logout()
                     }
                 }
 

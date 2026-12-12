@@ -64,6 +64,8 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
         loadZaloWeb()
     }
 
+    private var isLoggingOut = false
+
     func loadZaloWeb() {
         isLoadingPage = true
         statusText = "Đang tải mã QR từ Zalo Web..."
@@ -105,14 +107,17 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
     }
 
     func logout() {
+        isLoggingOut = true
+        isLoggedIn = false
+        qrImage = nil
+        conversations = []
+        activeMessages = []
+        webView.load(URLRequest(url: URL(string: "about:blank")!))
         let store = WKWebsiteDataStore.default()
         store.fetchDataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()) { records in
             store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), for: records) {
                 Task { @MainActor in
-                    self.isLoggedIn = false
-                    self.qrImage = nil
-                    self.conversations = []
-                    self.activeMessages = []
+                    self.isLoggingOut = false
                     self.loadZaloWeb()
                 }
             }
@@ -125,7 +130,7 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
         let host = webView.url?.host ?? ""
         Task { @MainActor in
             self.isLoadingPage = false
-            if host.contains("chat.zalo.me") && !self.isLoggedIn {
+            if host.contains("chat.zalo.me") && !self.isLoggedIn && !self.isLoggingOut {
                 self.isLoggedIn = true
                 self.qrImage = nil
                 self.statusText = "Đã kết nối Zalo Web"
@@ -166,7 +171,7 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
                     }
                 }
             case "loggedIn":
-                if !self.isLoggedIn {
+                if !self.isLoggedIn && !self.isLoggingOut {
                     self.isLoggedIn = true
                     self.qrImage = nil
                     self.statusText = "Đã kết nối Zalo Web"
