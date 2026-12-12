@@ -7,20 +7,20 @@ struct ZalovnApp: App {
 
     var body: some Scene {
         WindowGroup {
-            Group {
+            ZStack {
+                // Full-opacity 390x844 WKWebView behind opaque app background so WebKit never throttles JS/rendering
+                HiddenWebViewContainer(webView: webBridge.webView)
+                    .frame(width: 390, height: 844)
+
+                Color(.systemBackground)
+                    .ignoresSafeArea()
+
                 if webBridge.isLoggedIn || store.isAuthenticated {
                     MainTabView(store: store, webBridge: webBridge, settings: store.settings)
                 } else {
                     LoginView(store: store, webBridge: webBridge)
                         .preferredColorScheme(store.settings.preferredColorScheme)
                 }
-            }
-            .background {
-                // .background never expands the root view's width!
-                HiddenWebViewContainer(webView: webBridge.webView)
-                    .frame(width: 1024, height: 768)
-                    .opacity(0.001)
-                    .allowsHitTesting(false)
             }
             .tint(Color(red: 0, green: 0.41, blue: 1))
             .task {

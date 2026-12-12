@@ -47,7 +47,7 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
         let userContent = WKUserContentController()
         let script = WKUserScript(
             source: Self.bridgeJS,
-            injectionTime: .atDocumentEnd,
+            injectionTime: .atDocumentStart,
             forMainFrameOnly: false
         )
         userContent.addUserScript(script)
@@ -195,6 +195,11 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
                     }
                     self.activeMessages = parsed
                 }
+            case "debug":
+                if self.qrImage == nil && !self.isLoggedIn,
+                   let msg = dict["msg"] as? String {
+                    self.statusText = msg
+                }
             default:
                 break
             }
@@ -210,19 +215,86 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
             try { window.webkit.messageHandlers.zalovn.postMessage(obj); } catch(e) {}
         };
 
+        // 1. Intercept fetch & XHR for /authen/qr/generate to grab QR image immediately
+        const origFetch = window.fetch;
+        if (origFetch) {
+            window.fetch = async function(...args) {
+                const res = await origFetch.apply(this, args);
+                try {
+                    const url = (typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url)) || '';
+                    if (url.includes('qr/generate')) {
+                        const clone = res.clone();
+                        clone.json().then(j => {
+                            const img = j && j.data && (j.data.image || j.data.qrCode || j.data.qr);
+                            if (img) {
+                                const dataUrl = img.startsWith('data:') ? img : ('data:image/png;base64,' + img);
+                                post({ type: 'qr', dataUrl });
+                            }
+                        }).catch(() => {});
+                    }
+                } catch(e) {}
+                return res;
+            };
+        }
+
+        const origOpen = XMLHttpRequest.prototype.open;
+        XMLHttpRequest.prototype.open = function(method, url) {
+            this.__zUrl = url || '';
+            return origOpen.apply(this, arguments);
+        };
+        const origSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.send = function() {
+            this.addEventListener('load', function() {
+                try {
+                    if (this.__zUrl && this.__zUrl.includes('qr/generate')) {
+                        const j = JSON.parse(this.responseText);
+                        const img = j && j.data && (j.data.image || j.data.qrCode || j.data.qr);
+                        if (img) {
+                            const dataUrl = img.startsWith('data:') ? img : ('data:image/png;base64,' + img);
+                            post({ type: 'qr', dataUrl });
+                        }
+                    }
+                } catch(e) {}
+            });
+            return origSend.apply(this, arguments);
+        };
+
         function extractQR() {
             const imgs = Array.from(document.querySelectorAll('img'));
             for (const img of imgs) {
-                if (img.src && img.src.startsWith('data:image') && img.width >= 100) {
+                const w = Math.max(img.naturalWidth || 0, img.width || 0);
+                if (img.src && img.src.startsWith('data:image') && w >= 80) {
                     post({ type: 'qr', dataUrl: img.src });
                     return true;
                 }
             }
             const canvases = Array.from(document.querySelectorAll('canvas'));
             for (const c of canvases) {
-                if (c.width >= 100 && c.height >= 100) {
+                if (c.width >= 80 && c.height >= 80) {
                     try {
                         post({ type: 'qr', dataUrl: c.toDataURL('image/png') });
+                        return true;
+                    } catch(e) {}
+                }
+            }
+            const svgs = Array.from(document.querySelectorAll('.qrcode svg, [class*="qr"] svg, svg'));
+            for (const svg of svgs) {
+                const r = svg.getBoundingClientRect();
+                if (r.width >= 80 && r.height >= 80) {
+                    try {
+                        const xml = new XMLSerializer().serializeToString(svg);
+                        const b64 = btoa(unescape(encodeURIComponent(xml)));
+                        const img = new Image();
+                        img.onload = function() {
+                            const c = document.createElement('canvas');
+                            c.width = 256; c.height = 256;
+                            const ctx = c.getContext('2d');
+                            ctx.fillStyle = '#ffffff';
+                            ctx.fillRect(0, 0, 256, 256);
+                            ctx.drawImage(img, 0, 0, 256, 256);
+                            post({ type: 'qr', dataUrl: c.toDataURL('image/png') });
+                        };
+                        img.src = 'data:image/svg+xml;base64,' + b64;
                         return true;
                     } catch(e) {}
                 }
