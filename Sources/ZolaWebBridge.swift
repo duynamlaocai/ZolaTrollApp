@@ -36,7 +36,7 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
     let webView: WKWebView
 
     private static let desktopUA =
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15"
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -66,8 +66,8 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
 
     func loadZaloWeb() {
         isLoadingPage = true
-        statusText = "Đang tải mã QR từ chat.zalo.me..."
-        if let url = URL(string: "https://chat.zalo.me") {
+        statusText = "Đang tải mã QR từ Zalo Web..."
+        if let url = URL(string: "https://id.zalo.me/account?continue=https%3A%2F%2Fchat.zalo.me") {
             webView.load(URLRequest(url: url))
         }
     }
@@ -124,6 +124,20 @@ final class ZaloWebBridge: NSObject, ObservableObject, WKScriptMessageHandler, W
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         Task { @MainActor in
             self.isLoadingPage = false
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor in
+            self.isLoadingPage = false
+            self.statusText = "Lỗi tải Zalo Web: \(error.localizedDescription)"
+        }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        Task { @MainActor in
+            self.isLoadingPage = false
+            self.statusText = "Lỗi kết nối: \(error.localizedDescription)"
         }
     }
 
